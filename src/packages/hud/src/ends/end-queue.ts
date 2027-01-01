@@ -2,7 +2,8 @@
 // request in the head, until it is answered; a message in the tail, which
 // lets one go every TAIL_FADE_MS, the oldest first, and keeps one reply per
 // session, its newest, until the person opens that session in its own app
-// or it begins a newer turn.
+// or it begins a newer turn. WorkBuddy replies stay until individually viewed
+// or explicitly dismissed.
 import type { IslandEvent, Session } from "@agent-hud/protocol";
 import type { EndSide } from "./end-geometry.ts";
 
@@ -39,8 +40,18 @@ export const endFor = (card: ParkedCard): EndSide =>
 
 /** The session a reply ends a turn of, for the tail's one reply per
  * session; none for other news, or a reply that names no session. */
+export const keepsWorkBuddyReply = (event: IslandEvent) =>
+  event.kind === "completion" && event.source === "workbuddy";
+
+const limitTail = (tail: TailItem[]) => {
+  let ordinary = 0;
+  return tail.filter(
+    (item) => keepsWorkBuddyReply(item.event) || ++ordinary <= TAIL_LIMIT,
+  );
+};
+
 const replySession = (event: IslandEvent) =>
-  event.kind === "completion" && event.sessionId
+  event.kind === "completion" && event.sessionId && !keepsWorkBuddyReply(event)
     ? `${event.source}\0${event.sessionId}`
     : null;
 
@@ -78,13 +89,16 @@ export function parkCard(ends: EndQueues, card: ParkedCard): EndQueues {
   const item = { id: card.id, at: card.at, event: card.event };
   return {
     ...ends,
-    tail: oneReplyPerSession([item, ...ends.tail]).slice(0, TAIL_LIMIT),
+    tail: limitTail(oneReplyPerSession([item, ...ends.tail])),
   };
 }
 
 /** The tail's oldest message goes. */
 export function fadeOldest(ends: EndQueues): EndQueues {
-  return ends.tail.length ? { ...ends, tail: ends.tail.slice(0, -1) } : ends;
+  const oldest = [...ends.tail]
+    .reverse()
+    .find((item) => !keepsWorkBuddyReply(item.event));
+  return oldest ? dropMessages(ends, [oldest.id]) : ends;
 }
 
 export function dropMessages(
@@ -105,11 +119,13 @@ export function mergeEnds(ends: EndQueues, other: EndQueues): EndQueues {
   const known = new Set(ends.tail.map((item) => item.id));
   const extra = other.tail.filter((item) => !known.has(item.id));
   if (!extra.length && head.length === ends.head.length) return ends;
-  const tail = oneReplyPerSession(
-    [...ends.tail, ...extra].sort(
-      (a, b) => Date.parse(b.at) - Date.parse(a.at),
+  const tail = limitTail(
+    oneReplyPerSession(
+      [...ends.tail, ...extra].sort(
+        (a, b) => Date.parse(b.at) - Date.parse(a.at),
+      ),
     ),
-  ).slice(0, TAIL_LIMIT);
+  );
   return { head, tail };
 }
 
@@ -137,6 +153,7 @@ export function replyBehind(
   const facts = session?.liveFacts;
   if (!session || !facts?.turnId) return false;
   if (facts.turnId === event.turnId) return session.replySeen === true;
+  if (keepsWorkBuddyReply(event)) return false;
   const started = Date.parse(facts.turnStartedAt ?? "");
   return started > Date.parse(event.at);
 }

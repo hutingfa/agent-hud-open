@@ -298,3 +298,6 @@ mod tests {
         assert!(roots.iter().all(|root| root.path != *file));
     }
 }
+
+#[cfg(target_os = "macos")]
+pub use os::gemini::workbuddy_visible_labels;

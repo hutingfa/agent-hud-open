@@ -388,3 +388,21 @@ fn gemini_task_permissions_notify_once_and_rearm_when_closed() {
     assert!(core.island_events.events.is_empty());
     assert!(core.gemini_task_permission(true));
 }
+
+#[test]
+fn workbuddy_view_matches_one_completed_turn_in_the_visible_session() {
+    let event = |session: &str, turn: &str, title: &str, message: &str| {
+        json!({"source":"workbuddy","kind":"completion","outcome":"completed",
+               "sessionId":session,"turnId":turn,"title":title,"message":message})
+    };
+    let mut events = VecDeque::from([
+        event("a", "a1", "Session A", "WB-HUD-A-7314"),
+        event("b", "b1", "Session B", "WB-HUD-B-9265"),
+    ]);
+    let labels = |items: &[&str]| items.iter().map(|item| item.to_string()).collect::<Vec<_>>();
+    assert_eq!(workbuddy_visible_match(&events, &labels(&["Session B", "WorkBuddy", "已完成 4s", "WB-HUD-B-9265"])), Some(1));
+    assert_eq!(workbuddy_visible_match(&events, &labels(&["Session A", "WorkBuddy", "已完成 4s", "WB-HUD-B-9265"])), None);
+    assert_eq!(workbuddy_visible_match(&events, &labels(&["Session B", "WB-HUD-B-9265"])), None);
+    events.push_back(event("b", "b2", "Session B", "WB-HUD-B-9265"));
+    assert_eq!(workbuddy_visible_match(&events, &labels(&["Session B", "WorkBuddy", "已完成 4s", "WB-HUD-B-9265"])), None);
+}

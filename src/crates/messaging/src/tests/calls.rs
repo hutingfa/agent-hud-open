@@ -240,3 +240,27 @@ fn remote_start_is_labelled_and_respects_target_folders() {
         .iter()
         .any(|arg| arg.contains("Agent HUD LAN") && arg.contains("lan:mac:codex:origin")));
 }
+
+#[test]
+fn doubao_polling_replies_are_visible_only_to_the_sending_session() {
+    let mut world = World::on();
+    let a = ("doubao", "10000000000000001");
+    let b = ("doubao", "10000000000000002");
+    let args = json!({"to":CODEX,"text":"Check this","require_reply":true});
+    let sent_a = world.raw(Some(a), "send_message", args.clone());
+    let sent_b = world.raw(Some(b), "send_message", args);
+    assert_ne!(sent_a["id"], sent_b["id"]);
+    for (owner, other, sent, answer) in [(a, b, sent_a, "A"), (b, a, sent_b, "B")] {
+        let reply = world.raw(
+            Some(("codex", CODEX)),
+            "reply_message",
+            json!({"reply_to":sent["id"],"text":answer}),
+        );
+        assert_ne!(reply["state"], "refused", "{reply}");
+        let args = json!({"id":sent["id"]});
+        let own = world.raw(Some(owner), "get_message", args.clone());
+        assert_eq!(own["reply"]["replies"][0]["text"], answer, "{own}");
+        let cross = world.raw(Some(other), "get_message", args);
+        assert_eq!(cross["code"], "unknownMessage", "{cross}");
+    }
+}

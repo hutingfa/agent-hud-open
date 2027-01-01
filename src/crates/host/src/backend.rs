@@ -37,6 +37,8 @@ impl Backend {
                 value["customAgentIcons"] = serde_json::json!(custom_icons);
             }
         }
+        #[cfg(target_os = "macos")]
+        add_doubao_mark(&mut value);
         crate::appearance::remember(app, &value["settings"]);
         if let Some(tools) = &self.tools {
             value["connection"]["localTools"] =
@@ -229,4 +231,31 @@ pub(crate) async fn cached_snapshot(
     })
     .await
     .map_err(|error| format!("Snapshot reader failed: {error}"))
+}
+
+/// A display-only mark for a locally installed Doubao app. Its presence is
+/// independent of notification, messaging and account integrations.
+#[cfg(target_os = "macos")]
+fn add_doubao_mark(snapshot: &mut Value) {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    if !std::path::Path::new("/Applications/Doubao.app/Contents/Info.plist").is_file() {
+        return;
+    }
+    const ID: &str = "custom-doubao";
+    let Some(providers) = snapshot["providers"].as_array_mut() else {
+        return;
+    };
+    if providers.iter().any(|provider| provider["id"] == ID) {
+        return;
+    }
+    providers.push(serde_json::json!({
+        "id": ID, "name": "豆包", "detected": true, "enabled": true,
+        "notice": null, "sessions": 0
+    }));
+    static ICON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let icon = ICON.get_or_init(|| {
+        format!("data:image/png;base64,{}", STANDARD.encode(include_bytes!("doubao-icon.png")))
+    });
+    snapshot["customAgentIcons"][ID] = serde_json::json!(icon);
 }

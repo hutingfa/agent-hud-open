@@ -521,3 +521,25 @@ test("the clipboard's end takes the tail's place, or sits past it, and the notch
   assert.equal(two.wings.tail, one.wings.tail + two.thick + 6);
   assert.ok(two.clip.x + two.thick <= notch.x + notch.width + two.wings.tail);
 });
+
+test("WorkBuddy unread replies survive fading and can be cleared individually", () => {
+  const parkReply = (ends: typeof emptyEnds, id: string, sessionId: string) =>
+    parkCard(ends, {
+      type: "news",
+      id,
+      at: "2027-01-01T10:00:00Z",
+      event: { ...message(id), source: "workbuddy", sessionId, turnId: id },
+    });
+  let ends = parkReply(emptyEnds, "a1", "a");
+  ends = parkReply(ends, "a2", "a");
+  ends = parkReply(ends, "b1", "b");
+  ends = fadeOldest(ends);
+  assert.deepEqual(
+    ends.tail.map((item) => item.id),
+    ["b1", "a2", "a1"],
+  );
+  assert.deepEqual(
+    dropMessages(ends, ["a2"]).tail.map((item) => item.id),
+    ["b1", "a1"],
+  );
+});

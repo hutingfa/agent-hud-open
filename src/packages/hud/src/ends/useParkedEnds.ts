@@ -7,6 +7,7 @@ import {
   fadeOldest,
   keepUnseen,
   keepWaiting,
+  keepsWorkBuddyReply,
   parkCard,
   TAIL_FADE_MS,
   type ParkedCard,
@@ -28,6 +29,7 @@ export function useParkedEnds({
   fadeMs,
   leavesOut,
   sessions,
+  viewedWorkBuddy,
 }: {
   requests: Approval[];
   /** The end whose panel is open. */
@@ -41,6 +43,7 @@ export function useParkedEnds({
   /** The snapshot's sessions: a reply whose session the person opened in
    * its own app, or that began a newer turn, leaves the tail. */
   sessions?: readonly Session[];
+  viewedWorkBuddy: readonly string[];
 }) {
   const [parked, setParked] = useState(emptyEnds);
   const [picked, setPicked] = useState<string | null>(null);
@@ -53,6 +56,10 @@ export function useParkedEnds({
   useEffect(() => {
     if (sessions) setParked((ends) => keepUnseen(ends, sessions));
   }, [sessions, parked.tail]);
+  useEffect(() => {
+    if (viewedWorkBuddy.length)
+      setParked((ends) => dropMessages(ends, viewedWorkBuddy));
+  }, [viewedWorkBuddy.join("\0"), parked.tail]);
   const tail = leavesOut
     ? parked.tail.filter((item) => !leavesOut(item.event))
     : parked.tail;
@@ -75,7 +82,7 @@ export function useParkedEnds({
   // Each screen lets its own oldest go; holding the same messages, and
   // stopping together, they let the same ones go.
   const fade = useEndFade({
-    active: parked.tail.length > 0,
+    active: parked.tail.some((item) => !keepsWorkBuddyReply(item.event)),
     paused: view === "tail" || heldElsewhere,
     ms: fadeMs ?? TAIL_FADE_MS,
     done: () => setParked(fadeOldest),

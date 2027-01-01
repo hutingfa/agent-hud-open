@@ -81,6 +81,8 @@ impl Runtime {
             legacy_database: None,
             hooks,
             gemini_tasks: Default::default(),
+            #[cfg(target_os = "macos")]
+            workbuddy_view: None,
             log_reminders: crate::log_reminders::LogReminders::default(),
             gate: crate::CollectionGate::default(),
             demo: Some(demo),

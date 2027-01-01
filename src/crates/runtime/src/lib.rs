@@ -95,6 +95,8 @@ pub struct Runtime {
     legacy_database: Option<PathBuf>,
     hooks: Arc<Mutex<hooks::Hooks>>,
     gemini_tasks: agent_hud_platform::GeminiTasks,
+    #[cfg(target_os = "macos")]
+    workbuddy_view: Option<std::thread::JoinHandle<Result<Vec<String>, String>>>,
     log_reminders: log_reminders::LogReminders,
     gate: CollectionGate,
     demo: Option<demo::Demo>,
@@ -177,6 +179,8 @@ impl Runtime {
             legacy_database,
             hooks,
             gemini_tasks: Default::default(),
+            #[cfg(target_os = "macos")]
+            workbuddy_view: None,
             log_reminders: log_reminders::LogReminders::default(),
             gate,
             demo: None,
@@ -204,6 +208,8 @@ impl Runtime {
             legacy_database: None,
             hooks,
             gemini_tasks: Default::default(),
+            #[cfg(target_os = "macos")]
+            workbuddy_view: None,
             log_reminders: log_reminders::LogReminders::default(),
             gate: CollectionGate::default(),
             demo: None,
@@ -315,13 +321,29 @@ impl Runtime {
     }
     /// Called on the same clock even when other clients keep the collector busy.
     pub fn look_task_permissions(&mut self) -> bool {
-        if self.discover_host && !self.is_demo() {
-            if let Some(waiting) = self.gemini_tasks.look(self.core.gemini_window_enabled()) {
-                return self.core.gemini_task_permission(waiting);
+        if !self.discover_host || self.is_demo() {
+            return false;
+        }
+        let mut changed = false;
+        if let Some(waiting) = self.gemini_tasks.look(self.core.gemini_window_enabled()) {
+            changed |= self.core.gemini_task_permission(waiting);
+        }
+        #[cfg(target_os = "macos")]
+        if !self.workbuddy_view.as_ref().is_some_and(|job| !job.is_finished()) {
+            if let Some(job) = self.workbuddy_view.take() {
+                let result = job.join().unwrap_or_else(|_| Err("probe-worker-failed".into()));
+                changed |= self.core.observe_workbuddy_reply(result);
+            }
+            if self.core.has_pending_workbuddy_reply() {
+                self.workbuddy_view = std::thread::Builder::new()
+                    .name("workbuddy-view".into())
+                    .spawn(agent_hud_platform::workbuddy_visible_labels)
+                    .ok();
             }
         }
-        false
+        changed
     }
+
     /// When a pass is due with no event (`AgentHudCore::next_pass_due`).
     pub fn next_pass_due(&self) -> Option<std::time::Instant> {
         self.core.next_pass_due()

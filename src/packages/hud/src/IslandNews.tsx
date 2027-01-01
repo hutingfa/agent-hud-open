@@ -121,9 +121,13 @@ export function useIslandNews(
     seenRequests = useRef<Set<string> | null>(null);
   const [queue, setQueue] = useState<IslandCard[]>([]);
   const items = snapshot.islandEvents?.items ?? [];
+  const viewedWorkBuddy = items
+    .filter((item) => item.workbuddyViewed)
+    .map((item) => item.id);
   const resolved = (event: IslandEvent) =>
-    event.kind === "task-permission" &&
-    !items.some((item) => item.id === event.id);
+    viewedWorkBuddy.includes(event.id) ||
+    (event.kind === "task-permission" &&
+      !items.some((item) => item.id === event.id));
   const parked = useParkedEnds({
     requests,
     hovered: ends?.hovered ?? null,
@@ -132,6 +136,7 @@ export function useIslandNews(
     leavesOut: (event) =>
       resolved(event) || (!!ends?.hidesQuotaAlerts && isQuotaNews(event)),
     sessions: snapshot.sessions,
+    viewedWorkBuddy,
   });
   const latestRequests = useRef(requests);
   latestRequests.current = requests;
@@ -173,6 +178,7 @@ export function useIslandNews(
       ? []
       : fresh.filter(
           (event) =>
+            !resolved(event) &&
             event.islandAlert !== false &&
             shown.includes(vendorKey(event.source)) &&
             !(ends?.hidesQuotaAlerts && isQuotaNews(event)) &&

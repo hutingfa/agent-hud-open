@@ -170,3 +170,6 @@ pub(crate) fn usage(refresh: bool) -> Result<Value, String> {
         std::thread::sleep(Duration::from_millis(150));
     }
 }
+
+mod workbuddy;
+pub use workbuddy::workbuddy_visible_labels;

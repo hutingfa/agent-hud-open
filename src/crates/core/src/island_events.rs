@@ -49,6 +49,7 @@ pub(super) struct Tracker {
     reviews: HashMap<String, i64>,
     revision: u64,
     events: VecDeque<Value>,
+    workbuddy_probe: Value,
 }
 fn date(value: &Value) -> Option<i64> {
     value.as_str().and_then(metering::date_ms)
@@ -66,6 +67,7 @@ impl Tracker {
             reviews: HashMap::new(),
             revision: 0,
             events: VecDeque::new(),
+            workbuddy_probe: Value::Null,
         }
     }
     fn push(&mut self, key: &str, mut event: Value) {
@@ -78,8 +80,10 @@ impl Tracker {
             self.revision,
             metering::event_key(key)
         ));
-        if self.events.len() == 32 {
-            self.events.pop_front();
+        if self.events.iter().filter(|event| !pending_workbuddy_reply(event)).count() >= 32 {
+            if let Some(index) = self.events.iter().position(|event| !pending_workbuddy_reply(event)) {
+                self.events.remove(index);
+            }
         }
         self.events.push_back(event);
     }
@@ -380,14 +384,84 @@ impl Tracker {
                 self.push(&format!("{id}:credits:{at}"), event);
             }
         }
-        json!({"revision":self.revision,"items":self.events})
+        json!({"revision":self.revision,"items":self.events,"workbuddyProbe":self.workbuddy_probe})
     }
 }
 
 #[cfg(test)]
 mod tests;
 
+fn pending_workbuddy_reply(event: &Value) -> bool {
+    event["source"] == "workbuddy"
+        && event["kind"] == "completion"
+        && event["outcome"] == "completed"
+        && event["workbuddyViewed"] != true
+}
+
+fn verified_workbuddy_block(labels: &[String], first: &str) -> bool {
+    !first.is_empty() && labels.windows(3).any(|part| {
+        part[0].trim() == "WorkBuddy"
+            && (part[1].starts_with("已完成") || part[1].starts_with("Completed"))
+            && part[2].trim() == first
+    })
+}
+
+fn workbuddy_visible_match(events: &VecDeque<Value>, labels: &[String]) -> Option<usize> {
+    let mut matching = events.iter().enumerate().filter(|(_, event)| {
+        if event["source"] != "workbuddy" || event["kind"] != "completion" || event["outcome"] != "completed" || !event["sessionId"].is_string() || !event["turnId"].is_string() {
+            return false;
+        }
+        let (Some(title), Some(message)) = (event["title"].as_str(), event["message"].as_str()) else {
+            return false;
+        };
+        let Some(first) = message.lines().map(str::trim).find(|line| !line.is_empty()) else {
+            return false;
+        };
+        // Require a session heading and a completed assistant block. The
+        // same text in the prompt, composer, or sidebar is not evidence.
+        first.chars().count() >= 10
+            && labels.iter().take_while(|label| !label.starts_with("已完成") && !label.starts_with("Completed"))
+                .any(|label| label.trim() == title.trim())
+            && verified_workbuddy_block(labels, first)
+    });
+    let first = matching.next()?.0;
+    (matching.next().is_none() && pending_workbuddy_reply(&events[first])).then_some(first)
+}
+
 impl AgentHudCore {
+    pub fn has_pending_workbuddy_reply(&self) -> bool {
+        self.island_events.events.iter().any(pending_workbuddy_reply)
+    }
+
+    pub fn observe_workbuddy_reply(&mut self, result: Result<Vec<String>, String>) -> bool {
+        let tracker = &mut self.island_events;
+        let (diagnosis, matched) = match result {
+            Err(stage) => (json!({"stage":stage}), None),
+            Ok(labels) => {
+                let matched = workbuddy_visible_match(&tracker.events, &labels);
+                let checks = tracker.events.iter().filter(|event| pending_workbuddy_reply(event)).map(|event| {
+                    let title = event["title"].as_str().unwrap_or_default();
+                    let first = event["message"].as_str().and_then(|message| message.lines().find(|line| !line.trim().is_empty())).unwrap_or_default().trim();
+                    json!({"eventId":event["id"],"sessionId":event["sessionId"],"turnId":event["turnId"],
+                           "titleVisible":!title.is_empty() && labels.iter().any(|label| label.trim() == title.trim()),
+                           "replyTextVisible":!first.is_empty() && labels.iter().any(|label| label.trim() == first),
+                           "assistantBlockVerified":verified_workbuddy_block(&labels, first)})
+                }).collect::<Vec<_>>();
+                (json!({"stage":"labels-read","visibleLabelCount":labels.len(),"checks":checks}), matched)
+            }
+        };
+        if tracker.workbuddy_probe == diagnosis && matched.is_none() {
+            return false;
+        }
+        tracker.workbuddy_probe = diagnosis;
+        if let Some(index) = matched {
+            tracker.events[index]["workbuddyViewed"] = json!(true);
+            tracker.revision = tracker.revision.wrapping_add(1);
+        }
+        self.render.last = None;
+        true
+    }
+
     /// A visible native permission card has no trustworthy session ID or
     /// reply channel. Keep its notice out of the actionable approval queue.
     pub fn gemini_task_permission(&mut self, waiting: bool) -> bool {

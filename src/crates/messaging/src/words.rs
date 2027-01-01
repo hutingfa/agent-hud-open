@@ -34,6 +34,7 @@ fn client(client: &str) -> &'static str {
         "cursor" => "Cursor",
         "trae" | "trae-cn" => "TRAE",
         "workbuddy" => "WorkBuddy",
+        "doubao" => "豆包",
         "codebuddy" => "CodeBuddy",
         "zcode" => "ZCode",
         "qoder" | "qoder-cn" | "qoder-work" => "Qoder",

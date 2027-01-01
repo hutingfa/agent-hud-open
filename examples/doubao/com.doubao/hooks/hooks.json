@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "(^|__)bound_(probe|send|get)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$PLUGIN_ROOT/com.doubao/hooks/scripts/bind_call.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

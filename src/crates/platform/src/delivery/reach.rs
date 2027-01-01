@@ -28,6 +28,8 @@ impl LocalClients {
         match client {
             "antigravity" => self.antigravity_takes_replies(id),
             "gemini" => !id.starts_with("gemini:mcp:"),
+            // The Doubao connector can poll Agent HUD, but cannot receive pushes.
+            "doubao" => false,
             _ => true,
         }
     }

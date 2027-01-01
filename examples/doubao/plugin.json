@@ -1,0 +1,5 @@
+{
+  "name": "agent-hud-doubao-binding",
+  "version": "0.1.0",
+  "description": "Bind one Doubao Work MCP call to its originating session for Agent HUD testing."
+}
