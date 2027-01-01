@@ -399,10 +399,33 @@ fn pending_workbuddy_reply(event: &Value) -> bool {
 }
 
 fn verified_workbuddy_block(labels: &[String], first: &str) -> bool {
-    !first.is_empty() && labels.windows(3).any(|part| {
-        part[0].trim() == "WorkBuddy"
-            && (part[1].starts_with("已完成") || part[1].starts_with("Completed"))
-            && part[2].trim() == first
+    fn visible_text(text: &str) -> String {
+        text.chars()
+            .filter(|c| !c.is_whitespace() && *c != '`')
+            .collect()
+    }
+
+    // Accessibility exposes rendered text, without Markdown emphasis marks.
+    let expected = visible_text(&first.replace("**", "").replace("__", ""));
+    !expected.is_empty() && labels.windows(2).enumerate().any(|(index, header)| {
+        if header[0].trim() != "WorkBuddy"
+            || !(header[1].starts_with("已完成") || header[1].starts_with("Completed"))
+        {
+            return false;
+        }
+        // Inline code and emphasis can split the first line across labels.
+        // Match only from the reply's start.
+        let mut actual = String::new();
+        for label in labels.iter().skip(index + 2).take(8) {
+            actual.push_str(&visible_text(label));
+            if actual == expected {
+                return true;
+            }
+            if !expected.starts_with(&actual) {
+                break;
+            }
+        }
+        false
     })
 }
 

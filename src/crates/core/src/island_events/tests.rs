@@ -406,3 +406,38 @@ fn workbuddy_view_matches_one_completed_turn_in_the_visible_session() {
     events.push_back(event("b", "b2", "Session B", "WB-HUD-B-9265"));
     assert_eq!(workbuddy_visible_match(&events, &labels(&["Session B", "WorkBuddy", "已完成 4s", "WB-HUD-B-9265"])), None);
 }
+
+#[test]
+fn workbuddy_reply_with_inline_code_can_span_visible_labels() {
+    let labels = ["WorkBuddy", "已完成 15s", "请检查", "发票/", " 后再统计。"]
+        .map(str::to_owned);
+    assert!(super::verified_workbuddy_block(
+        &labels,
+        "请检查`发票/` 后再统计。"
+    ));
+    assert!(!super::verified_workbuddy_block(
+        &labels,
+        "请检查`合同/` 后再统计。"
+    ));
+}
+
+#[test]
+fn workbuddy_reply_with_bold_text_can_span_visible_labels() {
+    let labels = [
+        "WorkBuddy",
+        "已完成 36s",
+        "待处理队列中",
+        "符合条件",
+        "的项目共 ",
+        "5 项",
+        "。",
+    ].map(str::to_owned);
+    assert!(super::verified_workbuddy_block(
+        &labels,
+        "待处理队列中**符合条件**的项目共 **5 项**。"
+    ));
+    assert!(!super::verified_workbuddy_block(
+        &labels,
+        "待处理队列中**符合条件**的项目共 **6 项**。"
+    ));
+}
