@@ -298,6 +298,13 @@ impl crate::AgentHudCore {
                 provider["thirdPartyApis"] = json!(shown);
             }
         }
+        if !self.demo {
+            if let Some(waiting) = crate::clients::workbuddy::waiting_questions(
+                &self.selected(), &self.provider_roots, &self.island_events.tracked_workbuddy_questions(),
+            ) {
+                self.island_events.workbuddy_questions(waiting, now);
+            }
+        }
         let island_events = self
             .island_events
             .update(&sessions, &quotas, &accounts, &providers, now);

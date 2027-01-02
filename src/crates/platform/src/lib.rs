@@ -190,6 +190,12 @@ impl NativePlatform {
     }
     /// The core resolves a known session and validates source membership before this call.
     pub fn navigate_session(&self, target: &serde_json::Value) -> Result<bool, String> {
+        if target["kind"] == "workbuddy-conversation" {
+            let id = target["id"].as_str().and_then(|id| uuid::Uuid::parse_str(id).ok());
+            return Ok(id.is_some_and(|id| os::open_url_in_app(
+                "com.tencent.workbuddy.mac", &format!("workbuddy://chat/{id}"),
+            )));
+        }
         if target["kind"] == "gemini-conversation" {
             return Ok(navigation::session_url(target)
                 .is_some_and(|url| os::open_url_in_app(agent_hud_agents::gemini::BUNDLE, &url)));

@@ -40,13 +40,16 @@ export const endFor = (card: ParkedCard): EndSide =>
 
 /** The session a reply ends a turn of, for the tail's one reply per
  * session; none for other news, or a reply that names no session. */
+export const isWorkBuddyQuestion = (event: IslandEvent) =>
+  event.kind === "task-permission" && event.source === "workbuddy";
+
 export const keepsWorkBuddyReply = (event: IslandEvent) =>
   event.kind === "completion" && event.source === "workbuddy";
 
 const limitTail = (tail: TailItem[]) => {
   let ordinary = 0;
   return tail.filter(
-    (item) => keepsWorkBuddyReply(item.event) || ++ordinary <= TAIL_LIMIT,
+    (item) => keepsWorkBuddyReply(item.event) || isWorkBuddyQuestion(item.event) || ++ordinary <= TAIL_LIMIT,
   );
 };
 
@@ -97,7 +100,7 @@ export function parkCard(ends: EndQueues, card: ParkedCard): EndQueues {
 export function fadeOldest(ends: EndQueues): EndQueues {
   const oldest = [...ends.tail]
     .reverse()
-    .find((item) => !keepsWorkBuddyReply(item.event));
+    .find((item) => !keepsWorkBuddyReply(item.event) && !isWorkBuddyQuestion(item.event));
   return oldest ? dropMessages(ends, [oldest.id]) : ends;
 }
 

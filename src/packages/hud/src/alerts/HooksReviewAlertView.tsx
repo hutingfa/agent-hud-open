@@ -36,6 +36,7 @@ export function HooksReviewAlertView({
     fontWeight: 600,
     cursor: "pointer",
   };
+  const waitingForWorkBuddy = event.source === "workbuddy" && event.kind === "task-permission";
   const open = services?.openClient;
   return (
     <article style={{ ...cardColumn(14), fontSize: 12, color: "inherit" }}>
@@ -64,7 +65,7 @@ export function HooksReviewAlertView({
         </div>
       )}
       <div style={{ display: "flex", gap: 8 }}>
-        {open && (
+        {open && !waitingForWorkBuddy && (
           <button
             type="button"
             onClick={dismiss}
@@ -81,6 +82,10 @@ export function HooksReviewAlertView({
         <button
           type="button"
           onClick={() => {
+            if (waitingForWorkBuddy && event.sessionId) {
+              void services?.openSession?.({ id: event.sessionId });
+              return;
+            }
             open?.(event.source);
             dismiss();
           }}
@@ -92,7 +97,7 @@ export function HooksReviewAlertView({
             opacity: 0.9,
           }}
         >
-          {open ? t("Open {{name}}", { name }) : t("OK [acknowledge]")}
+          {waitingForWorkBuddy ? t("Open {{name}}", { name: "WorkBuddy" }) : open ? t("Open {{name}}", { name }) : t("OK [acknowledge]")}
         </button>
       </div>
     </article>

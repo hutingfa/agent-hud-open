@@ -274,3 +274,54 @@ fn clean_session_title(raw: Option<String>) -> Option<String> {
     }
     crate::naming::session_title::named(Some(trimmed))
 }
+
+/// Only native pending sessions may create a notice. A tool result with the
+/// same call ID closes that question, even if the session is still running.
+#[derive(Default)]
+pub(crate) struct WorkBuddyQuestions {
+    pub waiting: Vec<(String, String, String)>,
+    pub answered: HashSet<(String, String)>,
+}
+
+pub(crate) fn waiting_questions(
+    logs: &[&LogHead],
+    roots: &[(PathBuf, &'static str)],
+    tracked: &HashSet<String>,
+) -> Option<WorkBuddyQuestions> {
+    use std::io::{BufRead, BufReader};
+    let workbuddy = logs.iter().copied().filter(|log| log.source == "workbuddy" && !log.gone).collect::<Vec<_>>();
+    let db = ReadOnlyDatabase::open(&find_workbuddy_db(&workbuddy, roots)?).ok()?;
+    let mut stmt = db.connection.prepare(
+        "SELECT id FROM sessions WHERE status = 'pending' AND deleted_at IS NULL",
+    ).ok()?;
+    let pending = stmt.query_map([], |row| row.get::<_, String>(0)).ok()?
+        .collect::<Result<HashSet<_>, _>>().ok()?;
+    let mut questions = WorkBuddyQuestions::default();
+    for log in workbuddy {
+        let Some(id) = log.id.strip_prefix("workbuddy:") else { continue };
+        if !pending.contains(id) && !tracked.contains(&log.id) { continue; }
+        let path = log.origin_path.as_deref().unwrap_or(&log.path);
+        let file = fs::File::open(path).ok()?;
+        let mut calls = std::collections::BTreeSet::new();
+        for line in BufReader::new(file).lines() {
+            let line = line.ok()?;
+            let Ok(record) = serde_json::from_str::<Value>(&line) else { continue };
+            if record["name"] != "AskUserQuestion" { continue; }
+            let Some(call) = record["callId"].as_str().filter(|s| !s.is_empty()) else { continue };
+            match record["type"].as_str() {
+                Some("function_call") => { calls.insert(call.to_owned()); }
+                Some("function_call_result") => {
+                    calls.remove(call);
+                    if tracked.contains(&log.id) {
+                        questions.answered.insert((log.id.clone(), call.to_owned()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if pending.contains(id) {
+            questions.waiting.extend(calls.into_iter().map(|call| (log.id.clone(), log.title.clone(), call)));
+        }
+    }
+    Some(questions)
+}

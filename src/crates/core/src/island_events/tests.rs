@@ -441,3 +441,33 @@ fn workbuddy_reply_with_bold_text_can_span_visible_labels() {
         "待处理队列中**符合条件**的项目共 **6 项**。"
     ));
 }
+
+#[test]
+fn workbuddy_answer_clears_only_the_matching_question() {
+    use crate::clients::workbuddy::WorkBuddyQuestions;
+
+    let mut tracker = Tracker::new();
+    let now = Utc::now().timestamp_millis();
+    tracker.workbuddy_questions(
+        WorkBuddyQuestions {
+            waiting: vec![
+                ("workbuddy:a".into(), "A".into(), "same-call".into()),
+                ("workbuddy:b".into(), "B".into(), "same-call".into()),
+            ],
+            ..Default::default()
+        },
+        now,
+    );
+    tracker.workbuddy_questions(WorkBuddyQuestions::default(), now + 1);
+    assert_eq!(tracker.events.len(), 2);
+
+    tracker.workbuddy_questions(
+        WorkBuddyQuestions {
+            answered: [("workbuddy:a".into(), "same-call".into())].into(),
+            ..Default::default()
+        },
+        now + 2,
+    );
+    assert_eq!(tracker.events.len(), 1);
+    assert_eq!(tracker.events[0]["sessionId"], "workbuddy:b");
+}

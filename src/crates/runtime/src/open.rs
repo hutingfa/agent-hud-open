@@ -29,7 +29,13 @@ pub fn open_cached_session(snapshot: &Value, id: &str, demo: bool) -> CachedOpen
     if demo {
         return CachedOpen::Done(Ok(json!({"opened":true,"action":"demo"})));
     }
-    let target = &session["navigationTarget"];
+    let workbuddy;
+    let target = if session["source"] == "workbuddy" {
+        workbuddy = workbuddy_target(id);
+        &workbuddy
+    } else {
+        &session["navigationTarget"]
+    };
     if target.is_null() {
         return CachedOpen::Reveal;
     }
@@ -42,6 +48,10 @@ pub fn open_cached_session(snapshot: &Value, id: &str, demo: bool) -> CachedOpen
     }
 }
 
+fn workbuddy_target(id: &str) -> Value {
+    json!({"kind":"workbuddy-conversation","id":id.strip_prefix("workbuddy:")})
+}
+
 impl Runtime {
     pub(crate) fn open_session(&mut self, params: Value) -> Result<Value, String> {
         let id = params["id"]
@@ -52,9 +62,14 @@ impl Runtime {
             // A demo session has nowhere to go; the HUD hands over as it would.
             return Ok(json!({"opened":true,"action":"demo"}));
         }
-        if self
-            .platform
-            .navigate_session(&detail["session"]["navigationTarget"])?
+        let workbuddy;
+        let target = if detail["session"]["source"] == "workbuddy" {
+            workbuddy = workbuddy_target(id);
+            &workbuddy
+        } else {
+            &detail["session"]["navigationTarget"]
+        };
+        if self.platform.navigate_session(target)?
         {
             return Ok(json!({"opened":true,"action":"native_session"}));
         }

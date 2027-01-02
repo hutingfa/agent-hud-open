@@ -8,6 +8,7 @@ import {
   keepUnseen,
   keepWaiting,
   keepsWorkBuddyReply,
+  isWorkBuddyQuestion,
   parkCard,
   TAIL_FADE_MS,
   type ParkedCard,
@@ -82,7 +83,7 @@ export function useParkedEnds({
   // Each screen lets its own oldest go; holding the same messages, and
   // stopping together, they let the same ones go.
   const fade = useEndFade({
-    active: parked.tail.some((item) => !keepsWorkBuddyReply(item.event)),
+    active: parked.tail.some((item) => !keepsWorkBuddyReply(item.event) && !isWorkBuddyQuestion(item.event)),
     paused: view === "tail" || heldElsewhere,
     ms: fadeMs ?? TAIL_FADE_MS,
     done: () => setParked(fadeOldest),
@@ -110,8 +111,10 @@ export function useParkedEnds({
     },
     [share],
   );
-  const drop = useCallback((id: string) => dropAll([id]), [dropAll]);
-  const clear = () => dropAll(tail.map((item) => item.id));
+  const drop = (id: string) => {
+    if (!tail.some((item) => item.id === id && isWorkBuddyQuestion(item.event))) dropAll([id]);
+  };
+  const clear = () => dropAll(tail.filter((item) => !isWorkBuddyQuestion(item.event)).map((item) => item.id));
   /** This screen shows these cards and will park them. */
   const claim = useCallback(
     (ids: string[]) => {

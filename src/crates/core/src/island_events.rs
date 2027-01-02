@@ -80,12 +80,38 @@ impl Tracker {
             self.revision,
             metering::event_key(key)
         ));
-        if self.events.iter().filter(|event| !pending_workbuddy_reply(event)).count() >= 32 {
-            if let Some(index) = self.events.iter().position(|event| !pending_workbuddy_reply(event)) {
+        if self.events.iter().filter(|event| !pending_workbuddy_reply(event) && !workbuddy_question(event)).count() >= 32 {
+            if let Some(index) = self.events.iter().position(|event| !pending_workbuddy_reply(event) && !workbuddy_question(event)) {
                 self.events.remove(index);
             }
         }
         self.events.push_back(event);
+    }
+    pub fn tracked_workbuddy_questions(&self) -> HashSet<String> {
+        self.events.iter().filter(|event| workbuddy_question(event))
+            .filter_map(|event| event["sessionId"].as_str().map(str::to_owned)).collect()
+    }
+    pub fn workbuddy_questions(&mut self, questions: crate::clients::workbuddy::WorkBuddyQuestions, now: i64) {
+        let before = self.events.len();
+        self.events.retain(|event| {
+            !workbuddy_question(event) || !questions.answered.iter().any(|(session, call)| {
+                event["sessionId"].as_str() == Some(session) && event["turnId"].as_str() == Some(call)
+            })
+        });
+        if self.events.len() != before {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        for (session, title, call) in questions.waiting {
+            if !self.events.iter().any(|event| {
+                workbuddy_question(event) && event["sessionId"].as_str() == Some(&session)
+                    && event["turnId"].as_str() == Some(&call)
+            }) {
+                self.push(&format!("workbuddy:question:{session}:{call}"),
+                    json!({"kind":"task-permission","source":"workbuddy","islandAlert":true,
+                           "at":iso(now),"title":title,"sessionId":session,"turnId":call,
+                           "message":"WorkBuddy 正在等待你的回答。"}));
+            }
+        }
     }
     pub fn update(
         &mut self,
@@ -390,6 +416,10 @@ impl Tracker {
 
 #[cfg(test)]
 mod tests;
+
+fn workbuddy_question(event: &Value) -> bool {
+    event["source"] == "workbuddy" && event["kind"] == "task-permission"
+}
 
 fn pending_workbuddy_reply(event: &Value) -> bool {
     event["source"] == "workbuddy"

@@ -144,7 +144,7 @@ export function useIslandNews(
   useEffect(() => {
     const fresh =
       seen.current === null
-        ? []
+        ? items.filter((event) => event.kind === "task-permission" && event.source === "workbuddy")
         : items.filter((event) => !seen.current!.has(event.id));
     if (seen.current === null) seen.current = new Set();
     for (const event of items) seen.current.add(event.id);
